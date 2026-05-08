@@ -143,6 +143,7 @@ public class Semantico implements Constants {
             case 26: acao26_validarBool(token);           break;
             case 27: acao27_validarInt(token);            break;
             case 28: acao28_incDec(token);                break;
+            case 29: acao29_abrirListaArgs();             break;
         }
     }
 
@@ -407,11 +408,17 @@ public class Semantico implements Constants {
     /** #24 - Adiciona um argumento (no topo de pilhaArgumentos). */
     private void acao24_adicionarArgumento() {
         if (pilhaTipos.isEmpty()) return;
-        // garante que existe uma lista no topo (se ainda nao foi criada)
         if (pilhaArgumentos.isEmpty()) {
+            // seguranca: cria lista se #29 nao tiver disparado por algum motivo
             pilhaArgumentos.push(new ArrayList<>());
         }
         pilhaArgumentos.peek().add(pilhaTipos.pop());
+    }
+
+    /** #29 - Abre nova lista de argumentos (push uma nova lista vazia).
+     *  Disparada no '(' de cada chamada de funcao. */
+    private void acao29_abrirListaArgs() {
+        pilhaArgumentos.push(new ArrayList<>());
     }
 
     /** #25 - Descarta tipo do topo da pilha (escreva, init de vetor). */
