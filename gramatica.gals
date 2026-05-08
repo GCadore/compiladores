@@ -1,0 +1,420 @@
+#Options
+GenerateScanner = true
+GenerateParser = true
+Language = Java
+ScannerName = Lexico
+ParserName = Sintatico
+SemanticName = Semantico
+Package = compilador
+ScannerCaseSensitive = true
+ScannerTable = Compact
+Input = String
+Parser = SLR
+#RegularDefinitions
+d:[0-9]
+l:[a-zA-Z]
+w:[\ \t\n\s\r]
+#Tokens
+// Ignorados (Espacos e Comentarios)
+: [\s\t\n\r]+
+: "/*" ( [^\*] | \*+ [^\*/] )* \*+ "/"
+: [/] [/] .*
+
+// Identificador principal
+ID : [a-zA-Z][a-zA-Z0-9_]*
+
+// Literais
+LIT_binario : "0b" [01]+
+LIT_hexadecimal : "0x" [0-9a-fA-F]+
+LIT_float : [0-9]+ "." [0-9]* | [0-9]* "." [0-9]+
+LIT_int : [0-9]+
+LIT_char : "'" [^'\n\r] "'"
+LIT_string : \" [^\n\r\"]* \"
+
+// Palavras reservadas
+KEY_if = ID : "if"
+KEY_else = ID : "else"
+KEY_while = ID : "while"
+KEY_for = ID : "for"
+KEY_do = ID : "do"
+KEY_String = ID : "String"
+KEY_int = ID : "int"
+KEY_float = ID : "float"
+KEY_bool = ID : "bool"
+KEY_char = ID : "char"
+KEY_switch = ID : "switch"
+KEY_case = ID : "case"
+KEY_return = ID : "return"
+KEY_true = ID : "true"
+KEY_false = ID : "false"
+KEY_void = ID : "void"
+KEY_break = ID : "break"
+KEY_continue = ID : "continue"
+KEY_default = ID : "default"
+KEY_null = ID : "null"
+KEY_main = ID : "main"
+KEY_read = ID : "leia"
+KEY_write = ID : "escreva"
+
+// Operacoes aritmeticas
+OP_add_assign : "+="
+OP_sub_assign : "-="
+OP_mult_assign : "*="
+OP_div_assign : "/="
+OP_mod_assign : "%="
+OP_inc : "++"
+OP_dec : "--"
+OP_SOMA : "+"
+OP_SUB : "-"
+OP_MULTI : "*"
+OP_DIV : "/"
+OP_MOD : "%"
+
+// Operacoes relacionais e shift
+OP_shift_right : ">>"
+OP_shift_left : "<<"
+OP_gte : ">="
+OP_lte : "<="
+OP_eq : "=="
+OP_neq : "!="
+OP_assign : "="
+OP_gt : ">"
+OP_lt : "<"
+
+// Operacoes logicas
+OP_and : "&&"
+OP_or : "||"
+OP_not : "!"
+
+// Operacoes bit a bit
+OP_bit_and : "&"
+OP_bit_or : "|"
+OP_bit_not : "~"
+OP_bit_xor : "^"
+
+// Delimitadores
+DELIM_virgula : ","
+DELIM_ponto_virgula : ";"
+DELIM_dois_pontos : ":"
+DELIM_abre_col : "["
+DELIM_fecha_col : "]"
+DELIM_abre_par : "("
+DELIM_fecha_par : ")"
+DELIM_abre_cha : "{"
+DELIM_fecha_cha : "}"
+#NonTerminals
+<programa>
+<lista_sub_rotinas>
+<sub_rotina>
+<tipo_retorno>
+<tipo_base>
+<nome_id>
+<bloco_funcao>
+<parametros>
+<lista_parametros>
+<lista_params_restante>
+<parametro>
+<op_colchetes_vazio>
+<bloco>
+<lista_sentencas>
+<sentenca>
+<sentenca_id>
+<op_atrib_composta>
+<declaracao>
+<lista_ids>
+<lista_ids_restante>
+<item_id>
+<inicializacao_opc>
+<valor_inicial>
+<op_indice_fixo>
+<comando_entrada>
+<comando_saida>
+<comando_if>
+<else_opc>
+<comando_switch>
+<lista_cases>
+<caso>
+<default_opc>
+<comando_repeticao>
+<while>
+<for>
+<init_for>
+<passo_for>
+<sentenca_simples>
+<do_while>
+<expressao_opc>
+<expressao>
+<expressao_bool>
+<expressao_int>
+<expressao_logica>
+<exp_logica_restante>
+<exp_and>
+<exp_and_restante>
+<exp_bit>
+<exp_bit_restante>
+<op_bit>
+<exp_rel>
+<exp_rel_opc>
+<exp_arit>
+<exp_arit_restante>
+<termo>
+<termo_restante>
+<fator>
+<fator_resto>
+<literal>
+<args_chamada_opc>
+<args_chamada>
+<args_chamada_resto>
+<args_saida>
+<args_saida_resto>
+<args_init>
+<args_init_resto>
+<op_indice>
+#Grammar
+// =================================================================
+// ACOES SEMANTICAS:
+//
+// DECLARACOES (cada contexto tem sua propria acao - sem promocao):
+// #1  capturar tipo (em <tipo_base> e KEY_void)
+// #2  declarar VARIAVEL (em <item_id>)
+// #3  declarar FUNCAO (em <sub_rotina>)
+// #4  declarar PARAMETRO (em <parametro>)
+// #5  declarar VARIAVEL no init do for
+// #6  marcar ultimo simbolo como vetor (apos [] ou [N])
+//
+// ATRIBUICAO:
+// #7  ID alvo de atribuicao (existente)
+// #8  fim de atribuicao (verifica tipo)
+//
+// ESCOPO:
+// #9  abrir escopo
+// #10 fechar escopo (bloco normal)
+// #11 fechar escopo de FUNCAO (reseta tipoFuncaoAtual)
+//
+// EXPRESSOES:
+// #12 empilhar fator (literal ou id em expressao)
+// #13..#20 operadores binarios (OR, AND, REL, SOMA, SUB, MUL, DIV, MOD)
+//
+// COMANDOS:
+// #21 leia(id) - marca id como inicializado/usado
+// #22 return - verifica tipo vs funcao
+// #23 chamada de funcao - valida args, empilha tipo retorno
+// #24 adicionar argumento (so em <args_chamada>)
+// #25 descartar tipo (em <args_saida> e <args_init>)
+//
+// VALIDACAO TIPADA:
+// #26 validar que topo da pilha e bool (condicoes)
+// #27 validar que topo da pilha e int/char (indices)
+//
+// INC/DEC:
+// #28 ++/-- como sentenca (numerico, marca init/usado)
+// =================================================================
+
+<programa> ::= <lista_sub_rotinas> ;
+
+<lista_sub_rotinas> ::= <sub_rotina> <lista_sub_rotinas> | î ;
+
+// Funcao: o escopo abre ANTES dos parametros para que eles ja
+// nasceam no escopo correto (sem precisar promover depois).
+<sub_rotina> ::= <tipo_retorno> <nome_id> #3 #9
+                 DELIM_abre_par <parametros> DELIM_fecha_par
+                 <bloco_funcao> ;
+
+<tipo_retorno> ::= <tipo_base> | KEY_void #1 ;
+
+<tipo_base> ::= KEY_int #1 | KEY_float #1 | KEY_bool #1 | KEY_char #1 | KEY_String #1 ;
+
+<nome_id> ::= ID | KEY_main ;
+
+// Bloco de funcao: NAO abre escopo (ja foi aberto em <sub_rotina>),
+// mas fecha com #11 (que tambem reseta tipoFuncaoAtual).
+<bloco_funcao> ::= DELIM_abre_cha <lista_sentencas> DELIM_fecha_cha #11 ;
+
+<parametros> ::= <lista_parametros> | î ;
+
+<lista_parametros> ::= <parametro> <lista_params_restante> ;
+
+<lista_params_restante> ::= DELIM_virgula <parametro> <lista_params_restante> | î ;
+
+<parametro> ::= <tipo_base> <nome_id> #4 <op_colchetes_vazio> ;
+
+<op_colchetes_vazio> ::= DELIM_abre_col DELIM_fecha_col #6 | î ;
+
+// Bloco normal (if, while, for, do, switch): abre e fecha escopo
+<bloco> ::= DELIM_abre_cha #9 <lista_sentencas> DELIM_fecha_cha #10 ;
+
+<lista_sentencas> ::= <sentenca> <lista_sentencas> | î ;
+
+<sentenca> ::= <declaracao> DELIM_ponto_virgula
+             | <comando_if>
+             | <comando_repeticao>
+             | <comando_switch>
+             | <comando_entrada> DELIM_ponto_virgula
+             | <comando_saida> DELIM_ponto_virgula
+             | KEY_return <expressao_opc> #22 DELIM_ponto_virgula
+             | KEY_break DELIM_ponto_virgula
+             | KEY_continue DELIM_ponto_virgula
+             | <nome_id> <sentenca_id> DELIM_ponto_virgula ;
+
+// Sentenca iniciada por id: discriminada pelo proximo token.
+// #7 e tolerante a funcoes (so guarda o nome) - elimina necessidade
+// de uma acao separada para chamadas-sentenca.
+<sentenca_id> ::= #7 DELIM_abre_col <expressao_int> DELIM_fecha_col OP_assign <expressao> #8
+                | #7 OP_assign <expressao> #8
+                | #7 <op_atrib_composta> <expressao> #8
+                | #7 OP_inc #28
+                | #7 OP_dec #28
+                | #7 DELIM_abre_par <args_chamada_opc> DELIM_fecha_par #23 ;
+
+<op_atrib_composta> ::= OP_add_assign
+                      | OP_sub_assign
+                      | OP_mult_assign
+                      | OP_div_assign
+                      | OP_mod_assign ;
+
+// =================================================================
+// DECLARACOES
+// =================================================================
+<declaracao> ::= <tipo_base> <lista_ids> ;
+
+<lista_ids> ::= <item_id> <lista_ids_restante> ;
+
+<lista_ids_restante> ::= DELIM_virgula <item_id> <lista_ids_restante> | î ;
+
+<item_id> ::= <nome_id> #2 <op_indice_fixo> <inicializacao_opc> ;
+
+<inicializacao_opc> ::= OP_assign <valor_inicial> #8 | î ;
+
+<valor_inicial> ::= <expressao>
+                  | DELIM_abre_cha <args_init> DELIM_fecha_cha ;
+
+<op_indice_fixo> ::= DELIM_abre_col LIT_int DELIM_fecha_col #6 | î ;
+
+// =================================================================
+// ENTRADA / SAIDA
+// =================================================================
+<comando_entrada> ::= KEY_read DELIM_abre_par <nome_id> #21 <op_indice> DELIM_fecha_par ;
+
+<comando_saida> ::= KEY_write DELIM_abre_par <args_saida> DELIM_fecha_par ;
+
+// =================================================================
+// SELECAO
+// =================================================================
+<comando_if> ::= KEY_if DELIM_abre_par <expressao_bool> DELIM_fecha_par <bloco> <else_opc> ;
+
+<else_opc> ::= KEY_else <bloco> | î ;
+
+<comando_switch> ::= KEY_switch DELIM_abre_par <expressao> DELIM_fecha_par
+                     DELIM_abre_cha <lista_cases> <default_opc> DELIM_fecha_cha ;
+
+<lista_cases> ::= <caso> <lista_cases> | î ;
+
+<caso> ::= KEY_case <literal> DELIM_dois_pontos <lista_sentencas> ;
+
+<default_opc> ::= KEY_default DELIM_dois_pontos <lista_sentencas> | î ;
+
+// =================================================================
+// REPETICAO
+// =================================================================
+<comando_repeticao> ::= <while> | <for> | <do_while> ;
+
+<while> ::= KEY_while DELIM_abre_par <expressao_bool> DELIM_fecha_par <bloco> ;
+
+<for> ::= KEY_for DELIM_abre_par <init_for> DELIM_ponto_virgula
+          <expressao_opc> #26 DELIM_ponto_virgula
+          <passo_for> DELIM_fecha_par <bloco> ;
+
+<init_for> ::= <tipo_base> <nome_id> #5 OP_assign <expressao> #8
+             | <nome_id> #7 OP_assign <expressao> #8
+             | î ;
+
+<passo_for> ::= <sentenca_simples> | î ;
+
+<sentenca_simples> ::= <nome_id> #7 DELIM_abre_col <expressao_int> DELIM_fecha_col OP_assign <expressao> #8
+                     | <nome_id> #7 DELIM_abre_col <expressao_int> DELIM_fecha_col <op_atrib_composta> <expressao> #8
+                     | <nome_id> #7 OP_assign <expressao> #8
+                     | <nome_id> #7 <op_atrib_composta> <expressao> #8
+                     | <nome_id> #7 OP_inc #28
+                     | <nome_id> #7 OP_dec #28 ;
+
+<do_while> ::= KEY_do <bloco> KEY_while DELIM_abre_par <expressao_bool> DELIM_fecha_par DELIM_ponto_virgula ;
+
+// =================================================================
+// EXPRESSOES
+// =================================================================
+<expressao_opc> ::= <expressao> | î ;
+
+<expressao> ::= <expressao_logica> ;
+
+// Versoes "tipadas" - validam o resultado da expressao no fim
+<expressao_bool> ::= <expressao> #26 ;
+<expressao_int>  ::= <expressao> #27 ;
+
+<expressao_logica> ::= <exp_and> <exp_logica_restante> ;
+<exp_logica_restante> ::= OP_or <exp_and> #13 <exp_logica_restante> | î ;
+
+<exp_and> ::= <exp_bit> <exp_and_restante> ;
+<exp_and_restante> ::= OP_and <exp_bit> #14 <exp_and_restante> | î ;
+
+<exp_bit> ::= <exp_rel> <exp_bit_restante> ;
+<exp_bit_restante> ::= <op_bit> <exp_rel> <exp_bit_restante> | î ;
+<op_bit> ::= OP_bit_or
+           | OP_bit_xor
+           | OP_bit_and
+           | OP_shift_right
+           | OP_shift_left ;
+
+<exp_rel> ::= <exp_arit> <exp_rel_opc> ;
+<exp_rel_opc> ::= OP_gt  <exp_arit> #15
+                | OP_lt  <exp_arit> #15
+                | OP_gte <exp_arit> #15
+                | OP_lte <exp_arit> #15
+                | OP_eq  <exp_arit> #15
+                | OP_neq <exp_arit> #15
+                | î ;
+
+<exp_arit> ::= <termo> <exp_arit_restante> ;
+<exp_arit_restante> ::= OP_SOMA <termo> #16 <exp_arit_restante>
+                      | OP_SUB <termo> #17 <exp_arit_restante>
+                      | î ;
+
+<termo> ::= <fator> <termo_restante> ;
+<termo_restante> ::= OP_MULTI <fator> #18 <termo_restante>
+                   | OP_DIV   <fator> #19 <termo_restante>
+                   | OP_MOD   <fator> #20 <termo_restante>
+                   | î ;
+
+<fator> ::= DELIM_abre_par <expressao> DELIM_fecha_par
+          | <literal>
+          | OP_not <fator>
+          | OP_SUB <fator>
+          | OP_bit_not <fator>
+          | <nome_id> #12 <fator_resto> ;
+
+<fator_resto> ::= DELIM_abre_par <args_chamada_opc> DELIM_fecha_par #23
+                | DELIM_abre_col <expressao_int> DELIM_fecha_col
+                | î ;
+
+<literal> ::= LIT_int #12 | LIT_float #12 | LIT_char #12 | LIT_string #12
+            | KEY_true #12 | KEY_false #12 | KEY_null #12
+            | LIT_binario #12 | LIT_hexadecimal #12 ;
+
+// =================================================================
+// LISTAS DE EXPRESSOES (3 contextos separados, sem pilha de listas)
+// =================================================================
+
+// Argumentos de chamada de funcao - usa #24 para acumular tipos
+<args_chamada_opc> ::= <args_chamada> | î ;
+<args_chamada> ::= <expressao> #24 <args_chamada_resto> ;
+<args_chamada_resto> ::= DELIM_virgula <expressao> #24 <args_chamada_resto> | î ;
+
+// Argumentos de escreva - descarta tipos com #25
+<args_saida> ::= <expressao> #25 <args_saida_resto> ;
+<args_saida_resto> ::= DELIM_virgula <expressao> #25 <args_saida_resto> | î ;
+
+// Argumentos de inicializacao de vetor {1,2,3} - descarta com #25
+<args_init> ::= <expressao> #25 <args_init_resto> ;
+<args_init_resto> ::= DELIM_virgula <expressao> #25 <args_init_resto> | î ;
+
+// Indice de leitura: leia(v[i])
+<op_indice> ::= DELIM_abre_col <expressao_int> DELIM_fecha_col | î ;

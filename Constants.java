@@ -1,0 +1,76 @@
+package compilador;
+
+public interface Constants extends ScannerConstants, ParserConstants
+{
+    int EPSILON  = 0;
+    int DOLLAR   = 1;
+
+    int t_ID = 2;
+    int t_LIT_binario = 3;
+    int t_LIT_hexadecimal = 4;
+    int t_LIT_float = 5;
+    int t_LIT_int = 6;
+    int t_LIT_char = 7;
+    int t_LIT_string = 8;
+    int t_KEY_if = 9;
+    int t_KEY_else = 10;
+    int t_KEY_while = 11;
+    int t_KEY_for = 12;
+    int t_KEY_do = 13;
+    int t_KEY_String = 14;
+    int t_KEY_int = 15;
+    int t_KEY_float = 16;
+    int t_KEY_bool = 17;
+    int t_KEY_char = 18;
+    int t_KEY_switch = 19;
+    int t_KEY_case = 20;
+    int t_KEY_return = 21;
+    int t_KEY_true = 22;
+    int t_KEY_false = 23;
+    int t_KEY_void = 24;
+    int t_KEY_break = 25;
+    int t_KEY_continue = 26;
+    int t_KEY_default = 27;
+    int t_KEY_null = 28;
+    int t_KEY_main = 29;
+    int t_KEY_read = 30;
+    int t_KEY_write = 31;
+    int t_OP_add_assign = 32;
+    int t_OP_sub_assign = 33;
+    int t_OP_mult_assign = 34;
+    int t_OP_div_assign = 35;
+    int t_OP_mod_assign = 36;
+    int t_OP_inc = 37;
+    int t_OP_dec = 38;
+    int t_OP_SOMA = 39;
+    int t_OP_SUB = 40;
+    int t_OP_MULTI = 41;
+    int t_OP_DIV = 42;
+    int t_OP_MOD = 43;
+    int t_OP_shift_right = 44;
+    int t_OP_shift_left = 45;
+    int t_OP_gte = 46;
+    int t_OP_lte = 47;
+    int t_OP_eq = 48;
+    int t_OP_neq = 49;
+    int t_OP_assign = 50;
+    int t_OP_gt = 51;
+    int t_OP_lt = 52;
+    int t_OP_and = 53;
+    int t_OP_or = 54;
+    int t_OP_not = 55;
+    int t_OP_bit_and = 56;
+    int t_OP_bit_or = 57;
+    int t_OP_bit_not = 58;
+    int t_OP_bit_xor = 59;
+    int t_DELIM_virgula = 60;
+    int t_DELIM_ponto_virgula = 61;
+    int t_DELIM_dois_pontos = 62;
+    int t_DELIM_abre_col = 63;
+    int t_DELIM_fecha_col = 64;
+    int t_DELIM_abre_par = 65;
+    int t_DELIM_fecha_par = 66;
+    int t_DELIM_abre_cha = 67;
+    int t_DELIM_fecha_cha = 68;
+
+}
