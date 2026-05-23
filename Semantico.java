@@ -4,51 +4,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Stack;
 
-/**
- * Analisador semantico no estilo idiomatico do GALS (versao simplificada).
- *
- * Caracteristicas:
- *  - Interface unica com o sintatico: executeAction(int action, Token token).
- *  - NAO depende de modificacoes no Sintatico.java gerado pelo GALS.
- *  - Usa pilhas semanticas (pilhaTipos) para construir tipos durante o parse.
- *  - Cada acao faz UMA coisa - sem promocao de modalidade.
- *  - Listas de argumentos separadas por contexto (chamada/escreva/init).
- *
- * Mapeamento das acoes (ver gramatica.gals):
- *  #1  capturar tipo (em <tipo_base> e KEY_void)
- *  #2  declarar VARIAVEL
- *  #3  declarar FUNCAO (e abre escopo com #9 logo depois)
- *  #4  declarar PARAMETRO
- *  #5  declarar VARIAVEL no init do for
- *  #6  marcar ultimo simbolo como vetor
- *  #7  ID alvo de atribuicao
- *  #8  fim de atribuicao
- *  #9  abrir escopo
- *  #10 fechar escopo (bloco normal)
- *  #11 fechar escopo de funcao
- *  #12 empilhar fator
- *  #13..#20 operadores binarios
- *  #21 leia
- *  #22 return
- *  #23 chamada de funcao
- *  #24 adicionar argumento de chamada
- *  #25 descartar tipo (escreva, init de vetor)
- *  #26 validar bool (condicao)
- *  #27 validar int (indice)
- *  #28 ++/-- como sentenca
- */
 public class Semantico implements Constants {
 
-    // ===== Simbolo =======================================================
+    // simbolos
     public static class Simbolo {
         public String  tipo, nome;
         public int     escopo, posicao;
         public boolean usado, inicializado, avisadoNaoInicializado;
         public boolean isVariavel = true, isVetor, isRotina, isParametro;
         public int     numeroParametro;
+        public int tamanho;
     }
 
-    // ===== Estado ========================================================
+    // estados
     public final List<Simbolo> tabelaSimbolos = new ArrayList<>();
     public final List<String>  avisos         = new ArrayList<>();
 
@@ -62,13 +30,24 @@ public class Semantico implements Constants {
     // pilhas semanticas
     private final Stack<Integer>      pilhaTipos       = new Stack<>();
     private final List<Integer>       pilhaEscopo      = new ArrayList<>();
-    // pilha de listas de tipos de argumentos (uma lista por chamada ativa)
+    // pilha de listas de tipos de argumentos
     private final Stack<List<Integer>> pilhaArgumentos = new Stack<>();
-    // pilha de nomes de funcao em chamada (suporta aninhamento)
+    // pilha de nomes de funcao em chamada pra chamada recursiva
     private final Stack<String>       pilhaNomesFuncao = new Stack<>();
     private int contadorGeradorEscopo = 0;
 
-    // ===== Ciclo de vida =================================================
+    // geracao de codigo (BIP)
+    private final StringBuilder codeSection    = new StringBuilder();
+    private final Stack<String> pilhaOperandos = new Stack<>();
+    private int contadorTemp = 0;
+
+    // estado para acesso a vetor
+    private final Stack<String> pilhaVetoresLeitura = new Stack<>();
+    private boolean lhsEhVetor        = false;
+    private String  lhsVetorNome      = null;
+    private String  lhsVetorIndexTemp = null;
+
+
     public void iniciar() {
         tabelaSimbolos.clear();
         avisos.clear();
@@ -81,6 +60,14 @@ public class Semantico implements Constants {
         tipo = ""; tipoVariavelEsq = ""; variavelLadoEsquerdo = "";
         tipoFuncaoAtual = "";
         contadorParametros = 0;
+        // geracao de codigo
+        codeSection.setLength(0);
+        pilhaOperandos.clear();
+        contadorTemp = 0;
+        pilhaVetoresLeitura.clear();
+        lhsEhVetor        = false;
+        lhsVetorNome      = null;
+        lhsVetorIndexTemp = null;
     }
 
     public void finalizar() {
@@ -90,7 +77,6 @@ public class Semantico implements Constants {
             }
         }
     }
-
     public List<String> getWarnings() { return new ArrayList<>(avisos); }
 
     public Object[][] getSymbolTableData() {
@@ -112,7 +98,6 @@ public class Semantico implements Constants {
         return d;
     }
 
-    // ===== Despacho =====================================================
     public void executeAction(int action, Token token) throws SemanticError {
         switch (action) {
             case  1: acao01_capturarTipo(token);          break;
@@ -120,7 +105,7 @@ public class Semantico implements Constants {
             case  3: acao03_declararFuncao(token);        break;
             case  4: acao04_declararParametro(token);     break;
             case  5: acao05_declararVarFor(token);        break;
-            case  6: acao06_marcarVetor();                break;
+            case  6: acao06_marcarVetor(token);                break;
             case  7: acao07_idAlvoAtribuicao(token);      break;
             case  8: acao08_fimAtribuicao(token);         break;
             case  9: acao09_abrirEscopo();                break;
@@ -147,23 +132,23 @@ public class Semantico implements Constants {
         }
     }
 
-    // ===== DECLARACOES ===================================================
+    // declaracoes
 
-    /** #1 - Captura o tipo (KEY_int, KEY_float, ..., KEY_void). */
+    //#1
     private void acao01_capturarTipo(Token token) {
         this.tipo = token.getLexeme();
     }
 
-    /** #2 - Declara VARIAVEL. */
+    //#2
     private void acao02_declararVariavel(Token token) throws SemanticError {
         Simbolo s = declararSimbolo(token);
         s.isVariavel = true;
-        // guarda para possivel inicializacao na declaracao (= valor)
+        // guarda para possivel inicializacao na declaracao
         this.tipoVariavelEsq      = s.tipo;
         this.variavelLadoEsquerdo = s.nome;
     }
 
-    /** #3 - Declara FUNCAO. */
+    //#3
     private void acao03_declararFuncao(Token token) throws SemanticError {
         Simbolo s = declararSimbolo(token);
         s.isVariavel   = false;
@@ -174,7 +159,7 @@ public class Semantico implements Constants {
         tipoFuncaoAtual    = s.tipo;
     }
 
-    /** #4 - Declara PARAMETRO. */
+    //#4
     private void acao04_declararParametro(Token token) throws SemanticError {
         Simbolo s = declararSimbolo(token);
         s.isVariavel   = false;
@@ -185,7 +170,7 @@ public class Semantico implements Constants {
         s.numeroParametro = contadorParametros;
     }
 
-    /** #5 - Declara VARIAVEL no init do for. */
+    //#5
     private void acao05_declararVarFor(Token token) throws SemanticError {
         Simbolo s = declararSimbolo(token);
         s.isVariavel = true;
@@ -193,18 +178,19 @@ public class Semantico implements Constants {
         this.variavelLadoEsquerdo = s.nome;
     }
 
-    /** #6 - Marca o ultimo simbolo declarado como vetor. */
-    private void acao06_marcarVetor() {
+    //#6
+    private void acao06_marcarVetor(Token token) {
         if (tabelaSimbolos.isEmpty()) return;
         Simbolo s = tabelaSimbolos.get(tabelaSimbolos.size() - 1);
         s.isVetor      = true;
         s.isVariavel   = false;
         s.inicializado = true;
+        s.tamanho      = Integer.parseInt(token.getLexeme());
     }
 
-    // ===== ATRIBUICAO ====================================================
+    // atribuicao
 
-    /** #7 - ID lado esquerdo de atribuicao (deve existir). */
+    //#7
     private void acao07_idAlvoAtribuicao(Token token) throws SemanticError {
         String nome = token.getLexeme();
         Simbolo s = encontrarVariavelAtiva(nome);
@@ -214,16 +200,26 @@ public class Semantico implements Constants {
         }
         if (s.isRotina) {
             // chamada de funcao como sentenca: foo(); - empilha o nome
-            // para #23 usar posteriormente.
+            // para #23 usar depois
             pilhaNomesFuncao.push(nome);
             variavelLadoEsquerdo = nome;
             return;
         }
         tipoVariavelEsq      = s.tipo;
         variavelLadoEsquerdo = nome;
+        // GERACAO DE CODIGO: LHS vetor — sinaliza para acao27/acao08 trataem o indice/STOV
+        if (s.isVetor) {
+            lhsEhVetor        = true;
+            lhsVetorNome      = nomeAsm(s);
+            lhsVetorIndexTemp = null;
+        } else {
+            lhsEhVetor        = false;
+            lhsVetorNome      = null;
+            lhsVetorIndexTemp = null;
+        }
     }
 
-    /** #8 - Fim de atribuicao: pop tipo da pilha, verifica compatibilidade. */
+    //#8
     private void acao08_fimAtribuicao(Token token) throws SemanticError {
         if (pilhaTipos.isEmpty()) {
             throw new SemanticError("Atribuicao sem expressao valida",
@@ -243,26 +239,43 @@ public class Semantico implements Constants {
         }
         Simbolo s = encontrarVariavelAtiva(variavelLadoEsquerdo);
         if (s != null) s.inicializado = true;
+
+        // GERACAO DE CODIGO: resultado da expressao ja esta no acumulador
+        if (lhsEhVetor) {
+            // vet[idx] <- exp:  salva exp em temp, posiciona indice em $indr, escreve
+            String tmpRhs = novoTemp();
+            emit("STO", tmpRhs);
+            emit("LD",  lhsVetorIndexTemp);
+            emit("STO", "$indr");
+            emit("LD",  tmpRhs);
+            emit("STOV", lhsVetorNome);
+            lhsEhVetor        = false;
+            lhsVetorNome      = null;
+            lhsVetorIndexTemp = null;
+        } else if (s != null && !s.isVetor) {
+            emit("STO", nomeAsm(s));
+        }
+
         variavelLadoEsquerdo = "";
         tipoVariavelEsq     = "";
     }
 
-    // ===== ESCOPO ========================================================
+    // escopo
 
-    /** #9 - Abre escopo (no '{'). */
+    //#9
     private void acao09_abrirEscopo() {
         contadorGeradorEscopo++;
         pilhaEscopo.add(contadorGeradorEscopo);
     }
 
-    /** #10 - Fecha escopo (bloco normal: if/while/for/do/switch). */
+    // #10
     private void acao10_fecharEscopo() {
         if (pilhaEscopo.size() <= 1) return;
         int esc = pilhaEscopo.remove(pilhaEscopo.size() - 1);
         avisarNaoUsadosNoEscopo(esc);
     }
 
-    /** #11 - Fecha escopo de funcao (reseta tipoFuncaoAtual). */
+    //#11
     private void acao11_fecharEscopoFuncao() {
         if (pilhaEscopo.size() <= 1) return;
         int esc = pilhaEscopo.remove(pilhaEscopo.size() - 1);
@@ -271,9 +284,9 @@ public class Semantico implements Constants {
         contadorParametros = 0;
     }
 
-    // ===== EXPRESSOES ====================================================
+    // expressoes
 
-    /** #12 - Empilha tipo de operando (literal ou identificador). */
+    //#12
     private void acao12_empilharFator(Token token) throws SemanticError {
         int id = token.getId();
         if (id == t_ID || id == t_KEY_main) {
@@ -293,13 +306,40 @@ public class Semantico implements Constants {
                         + token.getPosition());
                 s.avisadoNaoInicializado = true;
             }
+
+            // GERACAO DE CODIGO
+            if (s.isVetor) {
+                // Vetor em expressao: emissao deferida ate acao27 (fim do indice).
+                // O save do operando anterior fica a cargo do PRIMEIRO operando do
+                // indice (que vera pilhaTipos nao-vazia e emitira STO). Aqui apenas
+                // marcamos que ha um vetor pendente; NAO empilhamos tipo, porque o
+                // tipo do elemento sera empilhado pela acao27 apos o LDV.
+                pilhaVetoresLeitura.push(nomeAsm(s));
+                return;
+            }
+            // Variavel escalar como operando
+            if (!pilhaTipos.isEmpty()) {
+                String t = novoTemp();
+                emit("STO", t);
+                pilhaOperandos.push(t);
+            }
+            emit("LD", nomeAsm(s));
+
             pilhaTipos.push(traduzirTipo(s.tipo));
         } else {
+            // GERACAO DE CODIGO: literal
+            if (!pilhaTipos.isEmpty()) {
+                String t = novoTemp();
+                emit("STO", t);
+                pilhaOperandos.push(t);
+            }
+            emit("LDI", literalParaBip(token));
+
             pilhaTipos.push(traduzirTipo(tipoLiteral(id)));
         }
     }
 
-    /** #13..#20 - Operadores binarios. */
+    //#13 até o #20
     private void acaoOpBinario(int op, String simbolo, Token token) throws SemanticError {
         if (pilhaTipos.size() < 2) {
             throw new SemanticError("Faltam operandos para '" + simbolo + "'",
@@ -313,11 +353,40 @@ public class Semantico implements Constants {
                     + " " + simbolo + " " + nomeTipo(dir), token.getPosition());
         }
         pilhaTipos.push(r);
+
+        // GERACAO DE CODIGO
+        emitirOpBinario(simbolo);
     }
 
-    // ===== COMANDOS ======================================================
+    private void emitirOpBinario(String simbolo) {
+        if (pilhaOperandos.isEmpty()) return;  // expressao incompleta — nada a emitir
+        String tEsq = pilhaOperandos.pop();    // operando esquerdo salvo em memoria
 
-    /** #21 - leia(id): marca id como inicializado e usado. */
+        switch (simbolo) {
+            case "+": {
+                // ADD e comutativo: acc = dir + esq = esq + dir
+                emit("ADD", tEsq);
+                break;
+            }
+            case "-": {
+                // SUB nao e comutativo: precisa garantir acc = esq - dir
+                String tDir = novoTemp();
+                emit("STO", tDir);   // salva dir (que esta no acc)
+                emit("LD",  tEsq);   // restaura esq no acc
+                emit("SUB", tDir);   // acc = esq - dir
+                break;
+            }
+            // operadores bit-a-bit (ficam pra quando atacar bitwise no T4)
+            case "&": emit("AND", tEsq); break;
+            case "|": emit("OR",  tEsq); break;
+            // demais operadores (*, /, %, relacionais, logicos) - emissao posterga
+            default: break;
+        }
+    }
+
+    //comandos
+
+    //#21
     private void acao21_leia(Token token) throws SemanticError {
         Simbolo s = encontrarVariavelAtiva(token.getLexeme());
         if (s == null) {
@@ -328,7 +397,7 @@ public class Semantico implements Constants {
         s.usado        = true;
     }
 
-    /** #22 - return: verifica tipo do retorno vs tipo da funcao. */
+    //#22
     private void acao22_return(Token token) throws SemanticError {
         if (tipoFuncaoAtual.isEmpty()) return;
         if ("void".equals(tipoFuncaoAtual)) {
@@ -357,10 +426,9 @@ public class Semantico implements Constants {
         }
     }
 
-    /** #23 - Chamada de funcao: valida args e empilha tipo de retorno. */
+    //#23
     private void acao23_chamadaFuncao(Token token) throws SemanticError {
         // Recupera o nome da funcao e a lista de tipos de args
-        // (topo da pilha - corresponde a chamada que esta fechando agora).
         if (pilhaNomesFuncao.isEmpty()) {
             throw new SemanticError("Chamada de funcao sem nome no contexto",
                     token.getPosition());
@@ -378,7 +446,7 @@ public class Semantico implements Constants {
                     token.getPosition());
         }
         fn.usado = true;
-        // coleta parametros declarados desta funcao
+        // coleta parametros declarados da funcao
         List<Simbolo> params = new ArrayList<>();
         for (Simbolo s : tabelaSimbolos) {
             if (s.isParametro && perteceAFuncao(s, fn)) params.add(s);
@@ -399,13 +467,13 @@ public class Semantico implements Constants {
                         token.getPosition());
             }
         }
-        // empilha tipo de retorno (se a chamada faz parte de uma expressao)
+        // empilha tipo de retorno
         if (!"void".equals(fn.tipo)) {
             pilhaTipos.push(traduzirTipo(fn.tipo));
         }
     }
 
-    /** #24 - Adiciona um argumento (no topo de pilhaArgumentos). */
+    //#24
     private void acao24_adicionarArgumento() {
         if (pilhaTipos.isEmpty()) return;
         if (pilhaArgumentos.isEmpty()) {
@@ -415,20 +483,18 @@ public class Semantico implements Constants {
         pilhaArgumentos.peek().add(pilhaTipos.pop());
     }
 
-    /** #29 - Abre nova lista de argumentos (push uma nova lista vazia).
-     *  Disparada no '(' de cada chamada de funcao. */
+    //#29
     private void acao29_abrirListaArgs() {
         pilhaArgumentos.push(new ArrayList<>());
     }
 
-    /** #25 - Descarta tipo do topo da pilha (escreva, init de vetor). */
+    // #25
     private void acao25_descartarTipo() {
         if (!pilhaTipos.isEmpty()) pilhaTipos.pop();
     }
 
-    // ===== VALIDACAO TIPADA ==============================================
-
-    /** #26 - Valida que o topo da pilha e bool (condicoes). */
+    // validacao tipada
+    //#26
     private void acao26_validarBool(Token token) throws SemanticError {
         if (pilhaTipos.isEmpty()) return; // ex: for sem condicao
         int t = pilhaTipos.pop();
@@ -438,7 +504,7 @@ public class Semantico implements Constants {
         }
     }
 
-    /** #27 - Valida que o topo da pilha e int/char (indices). */
+    // #27
     private void acao27_validarInt(Token token) throws SemanticError {
         if (pilhaTipos.isEmpty()) return;
         int t = pilhaTipos.pop();
@@ -446,11 +512,25 @@ public class Semantico implements Constants {
             throw new SemanticError("Indice de vetor deve ser int ou char, mas e: "
                     + nomeTipo(t), token.getPosition());
         }
+        // GERACAO DE CODIGO: o acc contem o valor do indice ja avaliado.
+        if (!pilhaVetoresLeitura.isEmpty()) {
+            // RHS: vet[idx] como operando -> emite carregamento via indice
+            String vet = pilhaVetoresLeitura.pop();
+            emit("STO", "$indr");
+            emit("LDV", vet);
+            // Resultado do vet[idx] vira mais um operando da expressao
+            pilhaTipos.push(compilador.tabela.INT);
+        } else if (lhsEhVetor && lhsVetorIndexTemp == null) {
+            // LHS: salva o indice em temp para a acao08 emitir o STOV depois
+            String tmp = novoTemp();
+            emit("STO", tmp);
+            lhsVetorIndexTemp = tmp;
+        }
     }
 
-    // ===== INC/DEC =======================================================
+    //incremental e decremental
 
-    /** #28 - ++ ou -- como sentenca (id deve ser numerico). */
+    //#28
     private void acao28_incDec(Token token) throws SemanticError {
         Simbolo s = encontrarVariavelAtiva(variavelLadoEsquerdo);
         if (s == null) return;
@@ -464,9 +544,9 @@ public class Semantico implements Constants {
         variavelLadoEsquerdo = "";
     }
 
-    // ===== HELPERS =======================================================
+    // helpers
 
-    /** Cria simbolo basico e adiciona a tabela (verificando duplicidade). */
+    //Cria simbolo basico e adiciona a tabela (verificando duplicidade).
     private Simbolo declararSimbolo(Token token) throws SemanticError {
         String nome = token.getLexeme();
         int esc = pilhaEscopo.get(pilhaEscopo.size() - 1);
@@ -485,7 +565,7 @@ public class Semantico implements Constants {
         return s;
     }
 
-    /** Avisos de variaveis nao usadas no escopo que esta fechando. */
+    //Avisos de variaveis nao usadas no escopo que esta fechando
     private void avisarNaoUsadosNoEscopo(int esc) {
         for (Simbolo s : tabelaSimbolos) {
             if (s.escopo == esc && !s.isRotina && !s.isParametro && !s.usado) {
@@ -494,8 +574,7 @@ public class Semantico implements Constants {
         }
     }
 
-    /** Heuristica: parametro pertence a uma funcao se foi declarado depois
-     *  dela e antes da proxima rotina. */
+
     private boolean perteceAFuncao(Simbolo param, Simbolo fn) {
         int idxFn = tabelaSimbolos.indexOf(fn);
         int idxP  = tabelaSimbolos.indexOf(param);
@@ -506,7 +585,7 @@ public class Semantico implements Constants {
         return true;
     }
 
-    /** Busca variavel em escopos ativos (do mais interno ao mais externo). */
+    // Busca variavel em escopos ativos
     private Simbolo encontrarVariavelAtiva(String nome) {
         for (int i = tabelaSimbolos.size() - 1; i >= 0; i--) {
             Simbolo s = tabelaSimbolos.get(i);
@@ -550,5 +629,81 @@ public class Semantico implements Constants {
         if (id == t_KEY_true)        return "bool";
         if (id == t_KEY_false)       return "bool";
         return "int";
+    }
+    
+    // GERACAO DE CODIGO (BIP)
+
+
+    private void emit(String mnem, String operando) {
+        codeSection.append("    ").append(mnem).append(" ").append(operando).append("\n");
+    }
+
+    private void emit(String instrCompleta) {
+        codeSection.append("    ").append(instrCompleta).append("\n");
+    }
+
+    private String novoTemp() {
+        String nome = "_t" + (++contadorTemp);
+        Simbolo s = new Simbolo();
+        s.nome         = nome;
+        s.tipo         = "int";
+        s.escopo       = 0;
+        s.isVariavel   = true;
+        s.inicializado = true;
+        s.usado        = true;
+        tabelaSimbolos.add(s);
+        return nome;
+    }
+
+    private String nomeAsm(Simbolo s) {
+        return s.escopo == 0 ? s.nome : s.nome + "_e" + s.escopo;
+    }
+
+    private String nomeAsm(String nomeLogico) {
+        Simbolo s = encontrarVariavelAtiva(nomeLogico);
+        return s == null ? nomeLogico : nomeAsm(s);
+    }
+
+    /** Converte um literal pro formato aceito pelo LDI do BIP (sempre inteiro). */
+    private String literalParaBip(Token token) {
+        int id = token.getId();
+        String lex = token.getLexeme();
+        if (id == t_LIT_int)         return lex;
+        if (id == t_LIT_binario)     return String.valueOf(Integer.parseInt(lex.substring(2), 2));
+        if (id == t_LIT_hexadecimal) return String.valueOf(Integer.parseInt(lex.substring(2), 16));
+        if (id == t_LIT_char)        return String.valueOf((int) lex.charAt(1));
+        if (id == t_KEY_true)        return "1";
+        if (id == t_KEY_false)       return "0";
+        return lex;
+    }
+
+    public String gerarSecaoData() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(".data\n");
+        for (Simbolo s : tabelaSimbolos) {
+            if (s.isRotina || s.isParametro) continue;
+            if (s.isVetor) {
+                int n = Math.max(s.tamanho, 1);
+                sb.append(nomeAsm(s)).append(" : ");
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) sb.append(",");
+                    sb.append("0");
+                }
+                sb.append("\n");
+            } else if (s.isVariavel) {
+                sb.append(nomeAsm(s)).append(" : 0\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    public String gerarAssembly() {
+        StringBuilder asm = new StringBuilder();
+        asm.append(gerarSecaoData());
+        asm.append("\n.text\n");
+        asm.append(codeSection);
+        asm.append("    HLT\n");
+        asm.append(".endtext\n");
+        return asm.toString();
     }
 }

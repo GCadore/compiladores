@@ -8,6 +8,7 @@ public class IDE extends JFrame {
 
     JTextArea editorArea;
     JTextArea msgArea;
+    JTextArea asmarea;
     JTable symbolTable;
     DefaultTableModel symbolTableModel;
 
@@ -25,6 +26,12 @@ public class IDE extends JFrame {
         msgArea.setEditable(false);
         JScrollPane msgScroll = new JScrollPane(msgArea);
 
+        asmarea = new JTextArea();
+        asmarea.setFont(new Font("Monospaced", Font.PLAIN, 14));
+        asmarea.setEditable(false);
+        JScrollPane asmScroll = new JScrollPane(asmarea);
+
+
         symbolTableModel = new DefaultTableModel(
                 new Object[]{"Nome", "Tipo", "Modalidade", "Escopo", "Posicao", "Usado", "Inicializado"},
                 0
@@ -35,6 +42,7 @@ public class IDE extends JFrame {
         JTabbedPane bottomTabs = new JTabbedPane();
         bottomTabs.addTab("Mensagens", msgScroll);
         bottomTabs.addTab("Tabela de simbolos", tableScroll);
+        bottomTabs.addTab("Código ASM", asmScroll);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorScroll, bottomTabs);
         split.setDividerLocation(420);
@@ -59,6 +67,7 @@ public class IDE extends JFrame {
 
     void compilar() {
         msgArea.setText("");
+        asmarea.setText("");
         limparTabela();
         String codigo = editorArea.getText();
 
@@ -71,9 +80,11 @@ public class IDE extends JFrame {
             sintatico.parse(lexico, semantico);
             semantico.finalizar();
             atualizarTabela(semantico);
-
+            asmarea.setText(semantico.gerarAssembly());
             StringBuilder mensagem = new StringBuilder();
             mensagem.append("Programa aceito! Analise sintatica e semantica concluidas.");
+
+
             for (String aviso : semantico.getWarnings()) {
                 mensagem.append("\n").append(aviso);
             }
@@ -85,6 +96,7 @@ public class IDE extends JFrame {
         } catch (SemanticError e) {
             msgArea.setText("Erro Semantico (posicao " + e.getPosition() + "): " + e.getMessage());
         }
+
     }
 
     void atualizarTabela(Semantico semantico) {
